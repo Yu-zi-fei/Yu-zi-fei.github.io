@@ -105,49 +105,67 @@
       '.dock-trigger {',
       '  pointer-events: auto;',
       '  position: fixed;',
-      '  right: 0;',
-      '  top: 216px;',
+      '  left: 0;',
+      '  top: 0;',
       '  display: flex;',
       '  flex-direction: column;',
       '  align-items: center;',
+      '  justify-content: center;',
       '  gap: 6px;',
       '  padding: 12px 9px;',
-      '  border: 1px solid rgba(255, 255, 255, 0.14);',
-      '  border-right: none;',
-      '  border-radius: 12px 0 0 12px;',
-      '  background: rgba(16, 18, 24, 0.78);',
+      '  border: 1px solid rgba(255, 255, 255, 0.16);',
+      '  border-radius: 999px;',
+      '  background: rgba(16, 18, 24, 0.80);',
       '  backdrop-filter: blur(18px) saturate(145%);',
       '  -webkit-backdrop-filter: blur(18px) saturate(145%);',
       '  color: #edf1f8;',
-      '  cursor: pointer;',
-      '  box-shadow: -6px 10px 28px rgba(0, 0, 0, 0.38);',
-      '  transition: transform 0.2s ease, background 0.2s ease, opacity 0.2s ease;',
+      '  cursor: grab;',
+      '  touch-action: none;',
+      '  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.10);',
+      '  transition: left 0.24s cubic-bezier(0.22, 1, 0.36, 1), top 0.24s cubic-bezier(0.22, 1, 0.36, 1), transform 0.18s ease, background 0.18s ease, opacity 0.18s ease;',
       '  user-select: none;',
       '}',
-      '.dock-trigger:hover {',
-      '  background: rgba(28, 32, 44, 0.90);',
-      '  transform: translateX(-2px);',
+      '.dock-trigger.orient-horizontal {',
+      '  flex-direction: row;',
+      '  padding: 8px 13px;',
+      '  gap: 7px;',
+      '}',
+      '.dock-trigger.dragging {',
+      '  cursor: grabbing;',
+      '  transition: background 0.15s ease, opacity 0.15s ease;',
+      '  transform: scale(1.04);',
+      '}',
+      '.dock-trigger:hover:not(.dragging) {',
+      '  background: rgba(28, 32, 44, 0.92);',
+      '  transform: scale(1.04);',
       '}',
       '.dock-trigger.hidden {',
       '  opacity: 0;',
       '  pointer-events: none;',
-      '  transform: translateX(16px);',
+      '  transform: scale(0.85);',
       '}',
       '.dock-trigger-label {',
       '  writing-mode: vertical-rl;',
       '  font-size: 12px;',
       '  font-weight: 600;',
       '  letter-spacing: 2px;',
+      '  line-height: 1.1;',
+      '}',
+      '.dock-trigger.orient-horizontal .dock-trigger-label {',
+      '  writing-mode: horizontal-tb;',
+      '  letter-spacing: 1px;',
       '}',
       '.dock-trigger-badge {',
       '  min-width: 20px;',
-      '  padding: 1px 5px;',
+      '  height: 20px;',
+      '  padding: 0 5px;',
       '  border-radius: 999px;',
       '  background: rgba(114, 158, 255, 0.24);',
       '  border: 1px solid rgba(114, 158, 255, 0.36);',
       '  color: #cfe0ff;',
       '  font-size: 10px;',
       '  font-weight: 600;',
+      '  line-height: 18px;',
       '  text-align: center;',
       '}',
       '.panel {',
@@ -171,6 +189,14 @@
       '  opacity: 0;',
       '  pointer-events: none;',
       '  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;',
+      '}',
+      '.panel.side-left {',
+      '  right: auto;',
+      '  left: 14px;',
+      '  transform: translateX(-24px) scale(0.98);',
+      '}',
+      '.panel.side-left #closeBtn svg {',
+      '  transform: rotate(180deg);',
       '}',
       '.panel.open {',
       '  transform: translateX(0) scale(1);',
@@ -524,7 +550,7 @@
     var shadow = host.attachShadow({ mode: 'open' });
     shadow.innerHTML =
       '<style>' + createStyles() + '</style>' +
-      '<button type="button" class="dock-trigger" title="打开媒体排序侧边栏">' +
+      '<button type="button" class="dock-trigger" title="拖动可吸附四周边缘 · 点击打开媒体排序">' +
       '  ' + createIconSvg('sort') +
       '  <span class="dock-trigger-label">排序</span>' +
       '  <span class="dock-trigger-badge" id="triggerBadge">-</span>' +
@@ -596,6 +622,9 @@
       var countText = state.songs.length + ' 首';
       countPillEl.textContent = countText;
       triggerBadgeEl.textContent = state.songs.length ? String(state.songs.length) : '-';
+      if (!dragSession && typeof applyDockLayout === 'function') {
+        applyDockLayout();
+      }
     }
 
     function clearDragDecorations() {
@@ -802,6 +831,116 @@
       }, POST_SORT_REFRESH_DELAY_MS);
     }
 
+    var EDGE_GAP = 10;
+    var DOCK_STORAGE_KEY = 'iirose_media_sorter_dock_pos';
+
+    function clamp(val, min, max) {
+      return Math.max(min, Math.min(max, val));
+    }
+
+    function loadDockPos() {
+      var fallback = { edge: 'right', ratio: 0.35 };
+      try {
+        var raw = targetWin.localStorage && targetWin.localStorage.getItem(DOCK_STORAGE_KEY);
+        if (!raw) return fallback;
+        var parsed = JSON.parse(raw);
+        if (!parsed || ['left', 'right', 'top', 'bottom'].indexOf(parsed.edge) === -1) {
+          return fallback;
+        }
+        var ratio = typeof parsed.ratio === 'number' && !isNaN(parsed.ratio)
+          ? clamp(parsed.ratio, 0, 1)
+          : fallback.ratio;
+        return { edge: parsed.edge, ratio: ratio };
+      } catch (err) {
+        return fallback;
+      }
+    }
+
+    function saveDockPos(pos) {
+      try {
+        if (targetWin.localStorage) {
+          targetWin.localStorage.setItem(DOCK_STORAGE_KEY, JSON.stringify(pos));
+        }
+      } catch (err) {
+        // 忽略隐私模式或存储受限错误
+      }
+    }
+
+    var dockPos = loadDockPos();
+    var dragSession = null;
+    var suppressNextClick = false;
+
+    function applyDockLayout() {
+      var isHorizontal = dockPos.edge === 'top' || dockPos.edge === 'bottom';
+      triggerEl.classList.toggle('orient-horizontal', isHorizontal);
+
+      var vw = targetWin.innerWidth || doc.documentElement.clientWidth || 1280;
+      var vh = targetWin.innerHeight || doc.documentElement.clientHeight || 720;
+      var rect = triggerEl.getBoundingClientRect();
+      var w = rect.width || (isHorizontal ? 96 : 38);
+      var h = rect.height || (isHorizontal ? 36 : 96);
+
+      var maxX = Math.max(EDGE_GAP, vw - w - EDGE_GAP);
+      var maxY = Math.max(EDGE_GAP, vh - h - EDGE_GAP);
+      var left = EDGE_GAP;
+      var top = EDGE_GAP;
+
+      if (dockPos.edge === 'left') {
+        left = EDGE_GAP;
+        top = EDGE_GAP + dockPos.ratio * (maxY - EDGE_GAP);
+      } else if (dockPos.edge === 'right') {
+        left = maxX;
+        top = EDGE_GAP + dockPos.ratio * (maxY - EDGE_GAP);
+      } else if (dockPos.edge === 'top') {
+        top = EDGE_GAP;
+        left = EDGE_GAP + dockPos.ratio * (maxX - EDGE_GAP);
+      } else {
+        top = maxY;
+        left = EDGE_GAP + dockPos.ratio * (maxX - EDGE_GAP);
+      }
+
+      triggerEl.style.left = Math.round(clamp(left, EDGE_GAP, maxX)) + 'px';
+      triggerEl.style.top = Math.round(clamp(top, EDGE_GAP, maxY)) + 'px';
+
+      var openOnLeft = dockPos.edge === 'left' || (isHorizontal && dockPos.ratio < 0.5);
+      panelEl.classList.toggle('side-left', openOnLeft);
+    }
+
+    function snapTriggerFromCoords(left, top) {
+      var vw = targetWin.innerWidth || doc.documentElement.clientWidth || 1280;
+      var vh = targetWin.innerHeight || doc.documentElement.clientHeight || 720;
+      var rect = triggerEl.getBoundingClientRect();
+      var w = rect.width || 38;
+      var h = rect.height || 96;
+
+      var cx = left + w / 2;
+      var cy = top + h / 2;
+      var distances = [
+        { edge: 'left', dist: cx },
+        { edge: 'right', dist: vw - cx },
+        { edge: 'top', dist: cy },
+        { edge: 'bottom', dist: vh - cy }
+      ];
+      distances.sort(function (a, b) { return a.dist - b.dist; });
+      var bestEdge = distances[0].edge;
+
+      var isHorizontal = bestEdge === 'top' || bestEdge === 'bottom';
+      triggerEl.classList.toggle('orient-horizontal', isHorizontal);
+      var snappedRect = triggerEl.getBoundingClientRect();
+      var sw = snappedRect.width || w;
+      var sh = snappedRect.height || h;
+
+      var availX = Math.max(1, vw - sw - EDGE_GAP * 2);
+      var availY = Math.max(1, vh - sh - EDGE_GAP * 2);
+      var ratio = isHorizontal
+        ? clamp((cx - sw / 2 - EDGE_GAP) / availX, 0, 1)
+        : clamp((cy - sh / 2 - EDGE_GAP) / availY, 0, 1);
+
+      dockPos = { edge: bestEdge, ratio: ratio };
+      saveDockPos(dockPos);
+      applyDockLayout();
+    }
+
     function togglePanel(open) {
       state.isOpen = !!open;
       panelEl.classList.toggle('open', state.isOpen);
@@ -812,7 +951,82 @@
     }
 
     // UI 事件绑定
-    triggerEl.addEventListener('click', function () {
+    triggerEl.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      var rect = triggerEl.getBoundingClientRect();
+      dragSession = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        origLeft: rect.left,
+        origTop: rect.top,
+        width: rect.width,
+        height: rect.height,
+        moved: false
+      };
+      if (triggerEl.setPointerCapture) {
+        try {
+          triggerEl.setPointerCapture(e.pointerId);
+        } catch (err) {
+          // 忽略捕获失败
+        }
+      }
+    });
+
+    triggerEl.addEventListener('pointermove', function (e) {
+      if (!dragSession || e.pointerId !== dragSession.pointerId) return;
+      var dx = e.clientX - dragSession.startX;
+      var dy = e.clientY - dragSession.startY;
+      if (!dragSession.moved && Math.hypot(dx, dy) <= 5) return;
+
+      if (!dragSession.moved) {
+        dragSession.moved = true;
+        triggerEl.classList.add('dragging');
+      }
+
+      var vw = targetWin.innerWidth || doc.documentElement.clientWidth || 1280;
+      var vh = targetWin.innerHeight || doc.documentElement.clientHeight || 720;
+      var maxX = Math.max(EDGE_GAP, vw - dragSession.width - EDGE_GAP);
+      var maxY = Math.max(EDGE_GAP, vh - dragSession.height - EDGE_GAP);
+      var nextLeft = clamp(dragSession.origLeft + dx, EDGE_GAP, maxX);
+      var nextTop = clamp(dragSession.origTop + dy, EDGE_GAP, maxY);
+
+      dragSession.lastLeft = nextLeft;
+      dragSession.lastTop = nextTop;
+      triggerEl.style.left = Math.round(nextLeft) + 'px';
+      triggerEl.style.top = Math.round(nextTop) + 'px';
+    });
+
+    function finishTriggerDrag(e) {
+      if (!dragSession || e.pointerId !== dragSession.pointerId) return;
+      var session = dragSession;
+      dragSession = null;
+      triggerEl.classList.remove('dragging');
+      if (triggerEl.releasePointerCapture) {
+        try {
+          triggerEl.releasePointerCapture(e.pointerId);
+        } catch (err) {
+          // 忽略释放失败
+        }
+      }
+      if (session.moved) {
+        suppressNextClick = true;
+        setTimeout(function () { suppressNextClick = false; }, 120);
+        var finalLeft = typeof session.lastLeft === 'number' ? session.lastLeft : session.origLeft;
+        var finalTop = typeof session.lastTop === 'number' ? session.lastTop : session.origTop;
+        snapTriggerFromCoords(finalLeft, finalTop);
+      }
+    }
+
+    triggerEl.addEventListener('pointerup', finishTriggerDrag);
+    triggerEl.addEventListener('pointercancel', finishTriggerDrag);
+
+    triggerEl.addEventListener('click', function (e) {
+      if (suppressNextClick) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       togglePanel(true);
     });
 
@@ -918,9 +1132,15 @@
       clearDragDecorations();
     });
 
+    function handleResize() {
+      if (!dragSession) applyDockLayout();
+    }
+
+    targetWin.addEventListener('resize', handleResize);
     ensureSocketHook();
     socketCheckTimer = setInterval(ensureSocketHook, 2000);
     renderList();
+    applyDockLayout();
 
     targetWin[INSTANCE_KEY] = {
       open: function () { togglePanel(true); },
@@ -931,6 +1151,7 @@
         if (socketCheckTimer) clearInterval(socketCheckTimer);
         if (state.fetchTimerId) clearTimeout(state.fetchTimerId);
         if (state.refreshTimerId) clearTimeout(state.refreshTimerId);
+        targetWin.removeEventListener('resize', handleResize);
         if (hookedSocket && originalOnMessage && hookedSocket._onmessage === wrappedOnMessage) {
           hookedSocket._onmessage = originalOnMessage;
         }
