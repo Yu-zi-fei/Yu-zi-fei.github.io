@@ -167,7 +167,9 @@
 
 #moveinputBubble {
   background: transparent !important;
+  border: 0 !important;
   box-shadow: none !important;
+  pointer-events: none !important;
 }
 
 #moveinput {
@@ -177,7 +179,8 @@
 }
 
 #moveinput::placeholder {
-  color: var(--irg-text-muted) !important;
+  color: rgba(255, 255, 255, 0.58) !important;
+  opacity: 1 !important;
 }
 
 #moveinputDisplay .faceButton,
@@ -204,20 +207,37 @@
   box-shadow: var(--irg-shadow-sm) !important;
 }
 
-.room_chat_content {
+/* Hide IIROSE native bubble SVG tail & vertical connector line (left & right) */
+.room_chat_content > div:not(.chatContentHolder)[style*="position:absolute"] {
+  display: none !important;
+}
+
+.room_chat_content:has(> .publicMsgHasBubble) {
   border-radius: 14px !important;
   background-color: var(--irg-bubble) !important;
   background-image: linear-gradient(145deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0) 60%) !important;
   border: 1px solid var(--irg-border-soft) !important;
+  border-left-color: var(--irg-border-soft) !important;
+  border-right-color: var(--irg-border-soft) !important;
   box-shadow: var(--irg-shadow-sm), var(--irg-rim-soft) !important;
   color: var(--irg-text) !important;
   padding: 14px 18px !important;
   transition: background-color 140ms ease, border-color 140ms ease !important;
 }
 
-.room_chat_content:hover {
+.room_chat_content:has(> .publicMsgHasBubble):hover {
   background-color: var(--irg-bubble-hover) !important;
   border-color: var(--irg-border) !important;
+}
+
+/* Keep sticker / pure image messages frameless without an extra dark box */
+.room_chat_content:not(:has(> .publicMsgHasBubble)) {
+  background: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  min-height: initial !important;
 }
 
 .pubMsgImg,
@@ -228,12 +248,16 @@
   box-shadow: var(--irg-shadow-sm) !important;
 }
 
+/* Plain text timestamp (no pill background) */
 .pubMsgTimeBody {
-  background: rgba(16, 18, 24, 0.52) !important;
-  border: 1px solid var(--irg-border-soft) !important;
-  border-radius: 999px !important;
-  color: var(--irg-text-sub) !important;
-  padding: 4px 14px !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: rgba(255, 255, 255, 0.80) !important;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.72), 0 0 8px rgba(0, 0, 0, 0.35) !important;
+  font-weight: 500 !important;
+  padding: 4px 0 !important;
 }
 
 .PubChatUserInfo > .senderRank {
