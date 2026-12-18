@@ -1,0 +1,465 @@
+/* ==========================================================================
+   IIROSE Crystal Glass Theme (Matches IIROSE-MEDIA-WEB Smoked Glass)
+   - Host: https://yu-zi-fei.github.io/iirose-glass.css
+   - Single-layer backdrop-filter on major panels only (ZERO nested blur,
+     ZERO blur on individual chat bubbles/cards for smooth 60fps scrolling).
+   - Pure CSS3 (safe for IIROSE extCss / extCssCode).
+   - Does NOT touch #IIROSE_MEDIA_CONTAINER or #imw-* plugin elements.
+   ========================================================================== */
+
+:root {
+  --irg-blur: 14px;
+  --irg-blur-sm: 10px;
+  --irg-sat: 175%;
+
+  --irg-panel: rgba(16, 18, 24, 0.56);
+  --irg-panel-strong: rgba(18, 20, 26, 0.78);
+  --irg-panel-soft: rgba(14, 16, 22, 0.40);
+  --irg-bubble: rgba(20, 22, 28, 0.52);
+  --irg-bubble-hover: rgba(28, 31, 40, 0.62);
+  --irg-card: rgba(255, 255, 255, 0.08);
+  --irg-card-hover: rgba(255, 255, 255, 0.14);
+  --irg-input: rgba(16, 18, 24, 0.62);
+
+  --irg-border: rgba(255, 255, 255, 0.22);
+  --irg-border-soft: rgba(255, 255, 255, 0.12);
+  --irg-rim: inset 0 1px 0 rgba(255, 255, 255, 0.36);
+  --irg-rim-soft: inset 0 1px 0 rgba(255, 255, 255, 0.20);
+  --irg-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+  --irg-shadow-sm: 0 4px 16px rgba(0, 0, 0, 0.26);
+  --irg-sheen: linear-gradient(135deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.02) 38%, rgba(255, 255, 255, 0) 100%);
+
+  --irg-text: rgba(255, 255, 255, 0.94);
+  --irg-text-sub: rgba(255, 255, 255, 0.68);
+  --irg-text-muted: rgba(255, 255, 255, 0.48);
+  --irg-accent: #e45565;
+  --irg-accent-soft: rgba(228, 85, 101, 0.24);
+}
+
+/* ---------- 1. Subtle glass scrollbars (skip IMW custom ones) ---------- */
+.msgholderBox::-webkit-scrollbar,
+#functionHolder::-webkit-scrollbar,
+#selectHolderBox::-webkit-scrollbar,
+#sessionHolder::-webkit-scrollbar,
+#homeHolder::-webkit-scrollbar,
+.faceHolderBoxChild::-webkit-scrollbar {
+  width: 5px !important;
+  height: 5px !important;
+}
+
+.msgholderBox::-webkit-scrollbar-thumb,
+#functionHolder::-webkit-scrollbar-thumb,
+#selectHolderBox::-webkit-scrollbar-thumb,
+#sessionHolder::-webkit-scrollbar-thumb,
+#homeHolder::-webkit-scrollbar-thumb,
+.faceHolderBoxChild::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.20) !important;
+  border-radius: 999px !important;
+}
+
+.msgholderBox::-webkit-scrollbar-thumb:hover,
+#functionHolder::-webkit-scrollbar-thumb:hover,
+#selectHolderBox::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.36) !important;
+}
+
+/* ---------- 2. Left Sidebar (#functionHolder) ---------- */
+#functionHolder:not([style*="display: none"]):not([style*="display:none"]) {
+  background-color: var(--irg-panel) !important;
+  background-image: var(--irg-sheen) !important;
+  -webkit-backdrop-filter: blur(var(--irg-blur)) saturate(var(--irg-sat)) !important;
+  backdrop-filter: blur(var(--irg-blur)) saturate(var(--irg-sat)) !important;
+  border-right: 1px solid var(--irg-border) !important;
+  box-shadow: 12px 0 38px rgba(0, 0, 0, 0.42), inset -1px 0 0 rgba(255, 255, 255, 0.14) !important;
+  border-top-right-radius: 16px !important;
+  border-bottom-right-radius: 16px !important;
+}
+
+#functionHolderImg {
+  border-top-right-radius: 16px !important;
+  opacity: 0.78 !important;
+}
+
+#functionHolderInfoIcon {
+  border-radius: 12px !important;
+  border: 2px solid rgba(255, 255, 255, 0.75) !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35) !important;
+}
+
+#functionHolder .functionButtonGroup,
+#functionHolder .functionItemBox,
+#functionHolder .functionButton {
+  background-color: transparent !important;
+  box-shadow: none !important;
+  color: var(--irg-text-sub) !important;
+  border-radius: 10px !important;
+  margin: 2px 8px !important;
+  width: calc(100% - 16px) !important;
+  box-sizing: border-box !important;
+  transition: background-color 150ms ease, color 150ms ease !important;
+}
+
+#functionHolder .functionButtonGroup {
+  background-color: rgba(255, 255, 255, 0.06) !important;
+  border: 1px solid var(--irg-border-soft) !important;
+  color: var(--irg-text) !important;
+}
+
+#functionHolder .functionButton:hover,
+#functionHolder .functionButtonGroup:hover {
+  background-color: rgba(255, 255, 255, 0.13) !important;
+  color: var(--irg-text) !important;
+}
+
+#functionHolder .functionButton:not(.noActive):active {
+  background-color: rgba(255, 255, 255, 0.19) !important;
+}
+
+#functionHolderDvider {
+  background: var(--irg-border-soft) !important;
+}
+
+#functionHolder .ExtIconSettings {
+  background-color: rgba(255, 255, 255, 0.08) !important;
+  border-radius: 10px !important;
+}
+
+/* Volume bar inside sidebar */
+#volumeprogress {
+  background-color: rgba(255, 255, 255, 0.18) !important;
+  height: 3px !important;
+  border-radius: 999px !important;
+}
+
+#volumequantity {
+  background-color: var(--irg-accent) !important;
+  border-radius: 999px !important;
+}
+
+#volumecontrol {
+  background-color: #ffffff !important;
+  border-radius: 999px !important;
+  width: 12px !important;
+  height: 12px !important;
+  top: -4.5px !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4) !important;
+}
+
+#functionHolderDarker {
+  background: rgba(8, 10, 14, 0.28) !important;
+}
+
+/* ---------- 3. Bottom Chat Input Bar (#moveinputDisplay) ---------- */
+#moveinputDisplay {
+  background-color: var(--irg-input) !important;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0) 100%) !important;
+  -webkit-backdrop-filter: blur(var(--irg-blur)) saturate(var(--irg-sat)) !important;
+  backdrop-filter: blur(var(--irg-blur)) saturate(var(--irg-sat)) !important;
+  border-top: 1px solid var(--irg-border) !important;
+  box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
+  transition: background-color 160ms ease, border-color 160ms ease !important;
+}
+
+#moveinputDisplay:focus-within {
+  background-color: rgba(20, 22, 30, 0.72) !important;
+  border-top-color: rgba(255, 255, 255, 0.38) !important;
+}
+
+#moveinputBubble {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+#moveinput {
+  color: var(--irg-text) !important;
+  caret-color: var(--irg-accent) !important;
+  background: transparent !important;
+}
+
+#moveinput::placeholder {
+  color: var(--irg-text-muted) !important;
+}
+
+#moveinputDisplay .faceButton,
+#moveinputDisplay .moveinputSendBtn {
+  color: var(--irg-text-sub) !important;
+  transition: color 140ms ease, background-color 140ms ease, transform 100ms ease !important;
+}
+
+#moveinputDisplay .faceButton:hover,
+#moveinputDisplay .moveinputSendBtn:hover {
+  color: var(--irg-text) !important;
+  opacity: 1 !important;
+}
+
+/* ---------- 4. Chat Bubbles & Messages (NO backdrop-filter for 60fps) ---------- */
+.msgholderBox {
+  padding: 0 16px 12px !important;
+}
+
+.msgavatar {
+  border-radius: 12px !important;
+  overflow: hidden !important;
+  border: 1px solid rgba(255, 255, 255, 0.26) !important;
+  box-shadow: var(--irg-shadow-sm) !important;
+}
+
+.room_chat_content {
+  border-radius: 14px !important;
+  background-color: var(--irg-bubble) !important;
+  background-image: linear-gradient(145deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0) 60%) !important;
+  border: 1px solid var(--irg-border-soft) !important;
+  box-shadow: var(--irg-shadow-sm), var(--irg-rim-soft) !important;
+  color: var(--irg-text) !important;
+  padding: 14px 18px !important;
+  transition: background-color 140ms ease, border-color 140ms ease !important;
+}
+
+.room_chat_content:hover {
+  background-color: var(--irg-bubble-hover) !important;
+  border-color: var(--irg-border) !important;
+}
+
+.pubMsgImg,
+.videofather,
+.audiofather {
+  border-radius: 12px !important;
+  overflow: hidden !important;
+  box-shadow: var(--irg-shadow-sm) !important;
+}
+
+.pubMsgTimeBody {
+  background: rgba(16, 18, 24, 0.52) !important;
+  border: 1px solid var(--irg-border-soft) !important;
+  border-radius: 999px !important;
+  color: var(--irg-text-sub) !important;
+  padding: 4px 14px !important;
+}
+
+.PubChatUserInfo > .senderRank {
+  border-radius: 6px !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+}
+
+.refMsg {
+  background: rgba(255, 255, 255, 0.07) !important;
+  border-radius: 8px !important;
+  border-left: 2px solid var(--irg-accent) !important;
+  padding: 6px 10px !important;
+}
+
+.pubMsgSystemBox {
+  border-radius: 14px !important;
+  background: rgba(18, 20, 26, 0.50) !important;
+  border: 1px solid var(--irg-border-soft) !important;
+  box-shadow: var(--irg-shadow-sm), var(--irg-rim-soft) !important;
+}
+
+/* Media share cards inside chat */
+.systemCardMediaShare {
+  border-radius: 14px !important;
+  overflow: hidden !important;
+  border: 1px solid var(--irg-border) !important;
+  box-shadow: var(--irg-shadow-sm) !important;
+}
+
+/* Floating media player window headers */
+.myvideomover,
+.myaudiomover {
+  background: rgba(18, 20, 26, 0.84) !important;
+  border: 1px solid var(--irg-border) !important;
+  border-bottom: 0 !important;
+  border-radius: 10px 10px 0 0 !important;
+  color: var(--irg-text) !important;
+}
+
+.myvideoclose,
+.myaudioclose {
+  background: transparent !important;
+  border-top-right-radius: 10px !important;
+  color: var(--irg-text-sub) !important;
+}
+
+.myvideoclose:hover,
+.myaudioclose:hover {
+  background: var(--irg-accent) !important;
+  color: #ffffff !important;
+}
+
+/* ---------- 5. Emoji Panel (#faceHolder) & Palette (#paletteHolder) ---------- */
+#faceHolder:not([style*="display: none"]):not([style*="display:none"]) {
+  background-color: var(--irg-panel-strong) !important;
+  background-image: var(--irg-sheen) !important;
+  -webkit-backdrop-filter: blur(var(--irg-blur)) saturate(var(--irg-sat)) !important;
+  backdrop-filter: blur(var(--irg-blur)) saturate(var(--irg-sat)) !important;
+  border-top: 1px solid var(--irg-border) !important;
+  border-radius: 18px 18px 0 0 !important;
+  box-shadow: 0 -16px 42px rgba(0, 0, 0, 0.48), var(--irg-rim) !important;
+  overflow: hidden !important;
+}
+
+.faceHolderType,
+.emojiPage {
+  background: rgba(255, 255, 255, 0.04) !important;
+  border-color: var(--irg-border-soft) !important;
+}
+
+.faceHolderPageItem:hover,
+.faceHolderBoxChildItem:hover {
+  background-color: rgba(255, 255, 255, 0.12) !important;
+  color: var(--irg-text) !important;
+  border-radius: 8px !important;
+}
+
+#paletteHolder {
+  background-color: var(--irg-panel-strong) !important;
+  -webkit-backdrop-filter: blur(var(--irg-blur-sm)) saturate(var(--irg-sat)) !important;
+  backdrop-filter: blur(var(--irg-blur-sm)) saturate(var(--irg-sat)) !important;
+  border: 1px solid var(--irg-border) !important;
+  border-radius: 14px !important;
+  box-shadow: var(--irg-shadow), var(--irg-rim) !important;
+  overflow: hidden !important;
+}
+
+/* ---------- 6. Dialogs, Menus & Selection Boxes (#selectHolderBox) ---------- */
+#selectHolder {
+  background: rgba(8, 10, 14, 0.34) !important;
+}
+
+#selectHolderBox {
+  background-color: var(--irg-panel-strong) !important;
+  background-image: var(--irg-sheen) !important;
+  -webkit-backdrop-filter: blur(var(--irg-blur)) saturate(var(--irg-sat)) !important;
+  backdrop-filter: blur(var(--irg-blur)) saturate(var(--irg-sat)) !important;
+  border: 1px solid var(--irg-border) !important;
+  border-radius: 18px !important;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.54), var(--irg-rim) !important;
+  color: var(--irg-text) !important;
+  overflow: hidden !important;
+}
+
+.selectHolderBoxItem {
+  border-radius: 10px !important;
+  transition: background-color 140ms ease !important;
+}
+
+.selectHolderBoxItem:hover {
+  background-color: rgba(255, 255, 255, 0.10) !important;
+}
+
+.mapHolderRoomUserMenuBox {
+  background-color: var(--irg-panel-strong) !important;
+  border: 1px solid var(--irg-border) !important;
+  border-radius: 14px !important;
+  box-shadow: var(--irg-shadow), var(--irg-rim) !important;
+  overflow: hidden !important;
+}
+
+/* ---------- 7. Home / Session / Sub-Panels & Cards ---------- */
+#homeHolder:not([style*="display: none"]):not([style*="display:none"]),
+#sessionHolder:not([style*="display: none"]):not([style*="display:none"]) {
+  background-color: var(--irg-panel-soft) !important;
+  -webkit-backdrop-filter: blur(var(--irg-blur)) saturate(var(--irg-sat)) !important;
+  backdrop-filter: blur(var(--irg-blur)) saturate(var(--irg-sat)) !important;
+}
+
+.homeHolderItemChild,
+.homeHolderShortcutBox > div,
+.sessionHolderPmTaskBoxItem,
+.commonBox,
+.cardTag,
+.shopItem,
+.panelHolderItemSmall,
+.followName {
+  border-radius: 14px !important;
+  border: 1px solid var(--irg-border-soft) !important;
+  box-shadow: var(--irg-shadow-sm), var(--irg-rim-soft) !important;
+  overflow: hidden !important;
+}
+
+.homeHolderItemChild,
+.homeHolderShortcutBox > div,
+.sessionHolderPmTaskBoxItem {
+  background-color: rgba(20, 22, 28, 0.56) !important;
+  transition: background-color 150ms ease, border-color 150ms ease !important;
+}
+
+.homeHolderItemChild:hover,
+.homeHolderShortcutBox > div:hover,
+.sessionHolderPmTaskBoxItem:hover {
+  background-color: rgba(30, 34, 44, 0.68) !important;
+  border-color: var(--irg-border) !important;
+}
+
+.homeHolderMsgTitleBox > div {
+  background: rgba(255, 255, 255, 0.06) !important;
+  border-bottom: 1px solid var(--irg-border-soft) !important;
+}
+
+.homeHolderMsgTitleUnread {
+  background: var(--irg-accent) !important;
+  color: #ffffff !important;
+  border-radius: 999px !important;
+  opacity: 1 !important;
+}
+
+.cardTagNew {
+  background-color: var(--irg-accent) !important;
+}
+
+.pmHelper {
+  background-color: var(--irg-panel-strong) !important;
+  -webkit-backdrop-filter: blur(var(--irg-blur-sm)) saturate(var(--irg-sat)) !important;
+  backdrop-filter: blur(var(--irg-blur-sm)) saturate(var(--irg-sat)) !important;
+  border: 1px solid var(--irg-border) !important;
+  border-radius: 14px !important;
+  box-shadow: var(--irg-shadow), var(--irg-rim) !important;
+  margin: 8px !important;
+}
+
+.pmHelperItemCounter {
+  background: var(--irg-accent) !important;
+  border-radius: 999px !important;
+}
+
+.danmakuIconBox,
+.danmakuMsgBox {
+  background-color: rgba(16, 18, 24, 0.68) !important;
+  border: 1px solid var(--irg-border-soft) !important;
+  border-radius: 10px !important;
+  box-shadow: var(--irg-shadow-sm) !important;
+  color: var(--irg-text) !important;
+}
+
+.shopItemPageSwichHolder {
+  background-color: rgba(16, 18, 24, 0.68) !important;
+  border-top: 1px solid var(--irg-border-soft) !important;
+}
+
+.markDownBox .hljs {
+  background-color: rgba(12, 14, 18, 0.72) !important;
+  border: 1px solid var(--irg-border-soft) !important;
+  border-radius: 10px !important;
+}
+
+/* ---------- 8. Toast Alerts (#alertHolder) ---------- */
+#alertHolder > div {
+  background-color: var(--irg-panel-strong) !important;
+  border: 1px solid var(--irg-border) !important;
+  border-radius: 12px !important;
+  box-shadow: var(--irg-shadow), var(--irg-rim) !important;
+  color: var(--irg-text) !important;
+}
+
+/* ---------- 9. External Contacts / PM Floating Panels ---------- */
+#extPmHolder .extPmContent:hover {
+  background-color: rgba(255, 255, 255, 0.10) !important;
+  border-radius: 8px !important;
+}
+
+#radioMHz {
+  background: rgba(255, 255, 255, 0.10) !important;
+  border: 1px solid var(--irg-border-soft) !important;
+  border-radius: 10px !important;
+  color: var(--irg-text) !important;
+}
