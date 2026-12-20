@@ -252,5 +252,12 @@ const entries = [
         url: "https://cdn.jsdelivr.net/gh/Yu-zi-fei/Yu-zi-fei.github.io@main/images/IMG_20261221_011650.webp",
         date: "2026-12-17 初雪苹果糖",
         tag: "Daily"
+    },
+    {
+        id: 30,
+        type: "photo",
+        url: "https://cdn.jsdelivr.net/gh/Yu-zi-fei/Yu-zi-fei.github.io@main/images/20261221.webp",
+        date: "2026-12-21 我的十二月",
+        tag: "Daily"
     }
 ];
