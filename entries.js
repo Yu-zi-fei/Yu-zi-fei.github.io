@@ -224,5 +224,33 @@ const entries = [
         url: "https://cdn.jsdelivr.net/gh/Yu-zi-fei/Yu-zi-fei.github.io@main/images/%E5%BE%AE%E4%BF%A1%E5%9B%BE%E7%89%87_20261117212217_34_252.jpg",
         date: "2026-11-17 嘿咻｜嘿咻静静待在身边，成为一个小小的陪伴",
         tag: "Daily"
+    },
+    {
+        id: 26,
+        type: "photo",
+        url: "https://cdn.jsdelivr.net/gh/Yu-zi-fei/Yu-zi-fei.github.io@main/images/IMG_20261221_012023.webp",
+        date: "2026-12-04 屏幕前的咖啡",
+        tag: "Daily"
+    },
+    {
+        id: 27,
+        type: "photo",
+        url: "https://cdn.jsdelivr.net/gh/Yu-zi-fei/Yu-zi-fei.github.io@main/images/IMG_20261221_011949.webp",
+        date: "2026-12-09 午后柠檬饮",
+        tag: "Daily"
+    },
+    {
+        id: 28,
+        type: "photo",
+        url: "https://cdn.jsdelivr.net/gh/Yu-zi-fei/Yu-zi-fei.github.io@main/images/IMG_20261221_011851.webp",
+        date: "2026-12-13 深夜车厘子",
+        tag: "Daily"
+    },
+    {
+        id: 29,
+        type: "photo",
+        url: "https://cdn.jsdelivr.net/gh/Yu-zi-fei/Yu-zi-fei.github.io@main/images/IMG_20261221_011650.webp",
+        date: "2026-12-17 初雪苹果糖",
+        tag: "Daily"
     }
 ];
