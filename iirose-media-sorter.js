@@ -268,8 +268,9 @@
       state.nowPlaying.artist = a;
       state.nowPlaying.key = makeMusicKey(state.nowPlaying.title, a);
       renderVaultPanel();
-      // Silently upgrade empty-creator record in backend if it was already ingested
-      if (state.nowPlaying.isMine) {
+      // Only enrich backend if this track was ALREADY rated & persisted in the vault
+      var existingRated = findRatedInCache(state.nowPlaying.title);
+      if (existingRated && existingRated.id) {
         vaultFetch('/api/ingest/music', {
           method: 'POST',
           body: JSON.stringify({
@@ -278,7 +279,7 @@
               creator: a,
               source: 'iirose',
               count_occurrence: false,
-              meta: { cover_url: state.nowPlaying.coverUrl || '', requester: state.nowPlaying.requester || '', requested_by_me: true }
+              meta: { cover_url: state.nowPlaying.coverUrl || '', requester: state.nowPlaying.requester || '', requested_by_me: !!state.nowPlaying.isMine }
             }]
           })
         }).then(function (res) {
@@ -290,6 +291,19 @@
         }).catch(function () {});
       }
     }
+  }
+
+  function findRatedInCache(title) {
+    var tl = normText(title).toLowerCase();
+    if (!tl) return null;
+    var keys = Object.keys(sampleCache);
+    for (var i = 0; i < keys.length; i++) {
+      var it = sampleCache[keys[i]];
+      if (it && it.rating != null && it.rating > 0 && normText(it.title).toLowerCase() === tl) {
+        return it;
+      }
+    }
+    return null;
   }
 
   function extractArtistsFromFrame(frame) {
@@ -382,12 +396,12 @@
   }
 
   function watchModeLabel() {
-    if (cfg.watchMode === 'self') return '仅本人可评';
+    if (cfg.watchMode === 'self') return '仅本人可评 · 点星入库';
     if (cfg.watchMode === 'custom') {
       var cnt = getWatchTargetList().length;
-      return cnt ? ('指定 ' + cnt + ' 人 + 本人可评') : '指定人模式（未填）';
+      return cnt ? ('指定 ' + cnt + ' 人 + 本人 · 点星入库') : '指定人模式（未填）';
     }
-    return '全员可评 · 他人点星入库';
+    return '全员可评 · 点星才入库';
   }
 
   function getVaultBaseUrl() {
@@ -403,12 +417,17 @@
   function mergeItemIntoCache(item) {
     if (!item || !item.title) return;
     var key = item.canonical_key || makeMusicKey(item.title, item.creator || '');
+    var ratingVal = item.rating == null ? null : Number(item.rating);
+    if (!ratingVal || ratingVal <= 0) {
+      delete sampleCache[key];
+      return;
+    }
     sampleCache[key] = {
       id: item.id || (sampleCache[key] && sampleCache[key].id) || null,
       key: key,
       title: item.title,
       creator: item.creator || '',
-      rating: item.rating == null ? null : Number(item.rating),
+      rating: ratingVal,
       occurrence_count: Number(item.occurrence_count || 1),
       last_seen_at: item.last_seen_at || new Date().toISOString(),
       meta: item.meta || {}
@@ -497,7 +516,7 @@
   function processQueueForVault(parsedSongs) {
     var myNick = getActiveNickname();
     var nextActive = {};
-    var newEntries = [];
+    var repeatEntries = [];
     var lookupList = [];
     var nowIsoStr = new Date().toISOString();
 
@@ -507,30 +526,18 @@
       if (isRatableRequester(song.requester)) {
         lookupList.push({ title: song.title, creator: song.artist });
       }
-      // Option A: only auto-ingest my own requests; others' songs enter DB only when explicitly rated
+      // Never auto-ingest unrated songs! Only increment occurrence_count for tracks
+      // that are ALREADY rated in the vault when requested again by me.
       if (!isMine) continue;
       nextActive[song.key] = true;
 
-      if (!activeMyQueueKeys[song.key]) {
-        var existing = sampleCache[song.key];
-        if (!existing) {
-          sampleCache[song.key] = {
-            id: null,
-            key: song.key,
-            title: song.title,
-            creator: song.artist,
-            rating: null,
-            occurrence_count: 1,
-            last_seen_at: nowIsoStr,
-            meta: { duration: song.durationText, platform_code: song.platformCode, requester: song.requester, requested_by_me: true, cover_url: song.coverUrl }
-          };
-        } else {
-          existing.last_seen_at = nowIsoStr;
-          if (song.coverUrl) existing.meta.cover_url = song.coverUrl;
-        }
-        newEntries.push({
+      var existing = sampleCache[song.key] || findRatedInCache(song.title);
+      if (!activeMyQueueKeys[song.key] && existing && existing.id && existing.rating != null && existing.rating > 0) {
+        existing.last_seen_at = nowIsoStr;
+        if (song.coverUrl) existing.meta.cover_url = song.coverUrl;
+        repeatEntries.push({
           title: song.title,
-          creator: song.artist,
+          creator: song.artist || existing.creator || '',
           source: 'iirose',
           occurred_at: nowIsoStr,
           count_occurrence: true,
@@ -550,10 +557,10 @@
     activeMyQueueKeys = nextActive;
     saveVaultState();
 
-    if (newEntries.length > 0) {
+    if (repeatEntries.length > 0) {
       vaultFetch('/api/ingest/music', {
         method: 'POST',
-        body: JSON.stringify({ items: newEntries })
+        body: JSON.stringify({ items: repeatEntries })
       }).then(function (res) {
         state.vaultOnline = true;
         if (res && Array.isArray(res.results)) {
@@ -566,10 +573,10 @@
         renderVaultPanel();
       }).catch(function () {
         state.vaultOnline = false;
-        for (var j = 0; j < newEntries.length; j++) enqueuePending(newEntries[j]);
         updateVaultUI();
       });
-    } else if (lookupList.length > 0) {
+    }
+    if (lookupList.length > 0) {
       vaultFetch('/api/items/lookup', {
         method: 'POST',
         body: JSON.stringify({ category: 'music', items: lookupList })
@@ -592,36 +599,60 @@
 
   function rateSong(title, artist, starVal, extraMeta) {
     var key = makeMusicKey(title, artist);
-    var cached = sampleCache[key];
+    var cached = sampleCache[key] || findRatedInCache(title);
+    var cachedKey = cached ? cached.key : key;
     var nextRating = (cached && cached.rating === starVal) ? 0 : starVal;
     var mergedMeta = Object.assign({}, (cached && cached.meta) || {}, extraMeta || {});
 
-    if (!cached) {
-      cached = {
-        id: null, key: key, title: title, creator: artist,
-        rating: nextRating === 0 ? null : nextRating,
-        occurrence_count: 1, last_seen_at: new Date().toISOString(), meta: mergedMeta
-      };
-      sampleCache[key] = cached;
-    } else {
-      cached.rating = nextRating === 0 ? null : nextRating;
-      cached.last_seen_at = new Date().toISOString();
-      cached.meta = mergedMeta;
+    if (nextRating === 0) {
+      var removeId = cached && cached.id;
+      delete sampleCache[cachedKey];
+      delete sampleCache[key];
+      saveVaultState();
+      render();
+      renderVaultPanel();
+      setStatus('「' + title + '」已取消评分并移出样本库', '');
+      setVaultStatus('「' + title + '」已取消评分');
+      if (removeId) {
+        vaultFetch('/api/items/' + removeId, { method: 'DELETE' }).then(function () {
+          state.vaultOnline = true;
+          updateVaultUI();
+        }).catch(function () {
+          state.vaultOnline = false;
+          updateVaultUI();
+        });
+      }
+      return;
     }
+
+    var resolvedArtist = artist || (cached && cached.creator) || '';
+    var finalKey = makeMusicKey(title, resolvedArtist);
+    if (cachedKey !== finalKey) delete sampleCache[cachedKey];
+    cached = {
+      id: (cached && cached.id) || null,
+      key: finalKey,
+      title: title,
+      creator: resolvedArtist,
+      rating: nextRating,
+      occurrence_count: (cached && cached.occurrence_count) || 1,
+      last_seen_at: new Date().toISOString(),
+      meta: mergedMeta
+    };
+    sampleCache[finalKey] = cached;
     saveVaultState();
     render();
     renderVaultPanel();
 
-    var label = nextRating === 0 ? '已清除评分' : ('已打 ' + nextRating + '★');
+    var label = '已打 ' + nextRating + '★ 并同步';
     setStatus('「' + title + '」' + label, '');
     setVaultStatus('「' + title + '」' + label);
 
     var payload = {
       title: title,
-      creator: artist,
+      creator: resolvedArtist,
       source: 'iirose',
       rating: nextRating,
-      count_occurrence: false,
+      count_occurrence: !cached.id,
       meta: mergedMeta
     };
 
@@ -644,7 +675,7 @@
     }).catch(function () {
       state.vaultOnline = false;
       enqueuePending(payload);
-      setStatus('「' + title + '」' + label + '（已暂存，待本地库上线自动同步）', 'busy');
+      setStatus('「' + title + '」已打 ' + nextRating + '★（待本地库上线自动同步）', 'busy');
       setVaultStatus('已暂存，待本地库上线同步');
     });
   }
@@ -798,7 +829,7 @@
     }
     renderVaultPanel();
 
-    // Lookup existing rating from backend when track changes
+    // Lookup existing rating from backend when track changes; never auto-ingest unrated tracks
     vaultFetch('/api/items/lookup', {
       method: 'POST',
       body: JSON.stringify({ category: 'music', items: [{ title: np.title, creator: np.artist }] })
@@ -810,44 +841,40 @@
         saveVaultState();
       }
       renderVaultPanel();
+      // If this song is ALREADY rated in the vault and requested by me, record one more play count
+      var existingRated = sampleCache[np.key] || findRatedInCache(np.title);
+      if (np.isMine && existingRated && existingRated.id && lastIngestedNowKey !== np.key) {
+        lastIngestedNowKey = np.key;
+        vaultFetch('/api/ingest/music', {
+          method: 'POST',
+          body: JSON.stringify({
+            items: [{
+              title: np.title,
+              creator: np.artist || existingRated.creator || '',
+              source: 'iirose',
+              occurred_at: new Date().toISOString(),
+              count_occurrence: true,
+              meta: {
+                duration: np.durationText,
+                requester: np.requester,
+                requested_by_me: true,
+                room_id: window.roomn || '',
+                cover_url: np.coverUrl
+              }
+            }]
+          })
+        }).then(function (r2) {
+          if (r2 && Array.isArray(r2.results) && r2.results[0] && r2.results[0].item) {
+            mergeItemIntoCache(r2.results[0].item);
+            saveVaultState();
+            renderVaultPanel();
+          }
+        }).catch(function () {});
+      }
     }).catch(function () {
       state.vaultOnline = false;
       updateVaultUI();
     });
-
-    // If the currently playing song was requested by me, record it automatically
-    if (np.isMine && lastIngestedNowKey !== np.key) {
-      lastIngestedNowKey = np.key;
-      var entry = {
-        title: np.title,
-        creator: np.artist,
-        source: 'iirose',
-        occurred_at: new Date().toISOString(),
-        count_occurrence: true,
-        meta: {
-          duration: np.durationText,
-          requester: np.requester,
-          requested_by_me: true,
-          room_id: window.roomn || '',
-          cover_url: np.coverUrl
-        }
-      };
-      vaultFetch('/api/ingest/music', {
-        method: 'POST',
-        body: JSON.stringify({ items: [entry] })
-      }).then(function (res) {
-        state.vaultOnline = true;
-        if (res && Array.isArray(res.results) && res.results[0] && res.results[0].item) {
-          mergeItemIntoCache(res.results[0].item);
-          saveVaultState();
-        }
-        renderVaultPanel();
-      }).catch(function () {
-        state.vaultOnline = false;
-        enqueuePending(entry);
-        updateVaultUI();
-      });
-    }
   }
 
   function wrappedOnMessage(msg) {
@@ -1047,8 +1074,9 @@
         '</div>' +
         '<div id="imw-v-chips" class="imw-v-chips">' +
           '<button type="button" class="imw-v-chip active" data-vf="all">全部</button>' +
-          '<button type="button" class="imw-v-chip" data-vf="unrated">未评</button>' +
+          '<button type="button" class="imw-v-chip" data-vf="five">5★</button>' +
           '<button type="button" class="imw-v-chip" data-vf="high">4–5★</button>' +
+          '<button type="button" class="imw-v-chip" data-vf="low">≤3★</button>' +
         '</div>' +
         '<div id="imw-vp-tip" class="imw-vp-tip"></div>' +
       '</div>' +
@@ -1281,13 +1309,13 @@
     }
 
     var keys = Object.keys(sampleCache);
-    var unrated = 0;
+    var ratedTotal = 0;
     for (var u = 0; u < keys.length; u++) {
-      if (sampleCache[keys[u]] && sampleCache[keys[u]].rating == null) unrated++;
+      if (sampleCache[keys[u]] && sampleCache[keys[u]].rating != null && sampleCache[keys[u]].rating > 0) ratedTotal++;
     }
     var countEl = vaultPanelEl.querySelector('#imw-vp-count');
     if (countEl) {
-      countEl.textContent = '(' + keys.length + (unrated ? '·待' + unrated : '') + ')';
+      countEl.textContent = '(' + ratedTotal + ')';
     }
     var q = (state.sampleQuery || '').trim();
     var ql = q.toLowerCase();
@@ -1298,8 +1326,10 @@
     for (var i = 0; i < keys.length; i++) {
       var item = sampleCache[keys[i]];
       if (!item || !item.title) continue;
-      if (state.sampleFilter === 'unrated' && item.rating != null) continue;
+      if (!(item.rating != null && item.rating > 0)) continue;
+      if (state.sampleFilter === 'five' && item.rating !== 5) continue;
       if (state.sampleFilter === 'high' && !(item.rating >= 4)) continue;
+      if (state.sampleFilter === 'low' && !(item.rating >= 1 && item.rating <= 3)) continue;
       if (ql && (item.title + ' ' + (item.creator || '')).toLowerCase().indexOf(ql) === -1) continue;
       arr.push(item);
     }
@@ -1309,7 +1339,7 @@
 
     var tipEl = vaultPanelEl.querySelector('#imw-vp-tip');
     if (tipEl) {
-      tipEl.textContent = '共 ' + arr.length + ' 条 · ' + watchModeLabel();
+      tipEl.textContent = '共 ' + arr.length + ' 条已评 · ' + watchModeLabel();
     }
 
     var listEl = vaultPanelEl.querySelector('#imw-vp-list');
@@ -1318,8 +1348,8 @@
       listEl.innerHTML =
         '<div class="imw-vp-empty">' +
           '<div class="imw-vp-empty-ico">' + ICON_MUSIC + '</div>' +
-          '<div class="imw-vp-empty-title">' + (q ? '未找到匹配样本' : '暂无个人样本') + '</div>' +
-          '<div class="imw-vp-empty-sub">' + (q ? '没有匹配 “' + esc(q) + '” 的歌曲' : '在房间里自己点歌后<br>会自动收录在这里') + '</div>' +
+          '<div class="imw-vp-empty-title">' + (q ? '未找到匹配样本' : '暂无已评分样本') + '</div>' +
+          '<div class="imw-vp-empty-sub">' + (q ? '没有匹配 “' + esc(q) + '” 的歌曲' : '在上方「正在播放」或队列里点星评分<br>打分后的歌曲才会同步到样本库与网页端') + '</div>' +
         '</div>';
       return;
     }
