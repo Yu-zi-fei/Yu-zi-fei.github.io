@@ -1360,7 +1360,7 @@
         '<div class="imw-vp-empty">' +
           '<div class="imw-vp-empty-ico">' + ICON_MUSIC + '</div>' +
           '<div class="imw-vp-empty-title">' + (q ? '未找到匹配样本' : '暂无已评分样本') + '</div>' +
-          '<div class="imw-vp-empty-sub">' + (q ? '没有匹配 “' + esc(q) + '” 的歌曲' : '在上方「正在播放」或队列里点星评分<br>打分后的歌曲才会同步到样本库与网页端') + '</div>' +
+          '<div class="imw-vp-empty-sub">' + (q ? '没有匹配 “' + esc(q) + '” 的歌曲' : '在上方「正在播放」卡片点星评分<br>打分后的歌曲会自动同步到样本库与网页端') + '</div>' +
         '</div>';
       return;
     }
@@ -1422,7 +1422,7 @@
       '<div class="imw-q-search-wrap">' +
         '<div class="imw-q-search-box">' +
           '<span class="imw-q-search-ico">' + ICON_SEARCH + '</span>' +
-          '<input type="text" id="imw-q-search" class="imw-q-search" placeholder="搜索歌名 / 歌手 / 点播人..." />' +
+          '<input type="text" id="imw-q-search" class="imw-q-search" placeholder="搜索歌名 / 歌手..." />' +
           '<button type="button" id="imw-q-clear" class="imw-q-clear" title="清空搜索">×</button>' +
         '</div>' +
         '<div id="imw-q-tip" class="imw-q-tip"></div>' +
@@ -1618,9 +1618,9 @@
       if (filtering) {
         tipEl.textContent = '筛选命中 ' + visible.length + ' / ' + state.songs.length + ' 首（筛选中仅支持按钮调整，清空搜索可拖拽）';
       } else {
-        tipEl.textContent = watchModeLabel() + (myNick ? (' · 当前：' + myNick) : '');
+        tipEl.textContent = '';
       }
-      tipEl.classList.add('visible');
+      tipEl.classList.toggle('visible', filtering);
     }
 
     if (state.loading && state.songs.length === 0) {
@@ -1646,17 +1646,12 @@
       var isFirst = idx === 0;
       var isLast = idx === total - 1;
       var canDrag = !filtering && !disabledAll;
-      var isMine = !!(myNick && song.requester === myNick);
-      var canRate = isRatableRequester(song.requester);
-      var cached = sampleCache[song.key];
 
       var meta = [];
       if (song.artist) meta.push(song.artist);
       meta.push(song.durationText);
-      if (song.requester) meta.push(song.requester);
       var metaStr = meta.join(' · ');
 
-      var nameTag = isMine ? '<span class="imw-q-mine-dot">我点的</span>' : '';
       var mainRow =
         '<span class="imw-q-drag" title="' + (filtering ? '清空搜索后可拖拽' : '按住上下拖拽（拖到边缘自动滚动）') + '">' + ICON_DRAG + '</span>' +
         '<span class="imw-q-idx' + (isFirst ? ' first' : '') + '">' + (idx + 1) + '</span>' +
@@ -1664,7 +1659,7 @@
           (song.coverUrl ? '<img src="' + esc(song.coverUrl) + '" alt="" loading="lazy" referrerpolicy="no-referrer" />' : ICON_MUSIC) +
         '</div>' +
         '<div class="imw-q-info">' +
-          '<div class="imw-q-name" title="' + esc(song.title) + '">' + esc(song.title) + nameTag + '</div>' +
+          '<div class="imw-q-name" title="' + esc(song.title) + '">' + esc(song.title) + '</div>' +
           '<div class="imw-q-meta" title="' + esc(metaStr) + '">' + esc(metaStr) + '</div>' +
         '</div>' +
         '<div class="imw-q-btns">' +
@@ -1674,20 +1669,11 @@
           '<button type="button" class="imw-q-act" data-act="bottom" data-index="' + idx + '" title="置底到最后一位"' + (disabledAll || isLast ? ' disabled' : '') + '>底</button>' +
         '</div>';
 
-      if (canRate) {
-        html.push(
-          '<div class="imw-q-card is-mine" data-index="' + idx + '" draggable="' + (canDrag ? 'true' : 'false') + '">' +
-            '<div class="imw-q-card-main">' + mainRow + '</div>' +
-            renderStarRow(song.title, song.artist, cached ? cached.rating : null, cached ? cached.occurrence_count : 1, isMine) +
-          '</div>'
-        );
-      } else {
-        html.push(
-          '<div class="imw-q-card" data-index="' + idx + '" draggable="' + (canDrag ? 'true' : 'false') + '">' +
-            mainRow +
-          '</div>'
-        );
-      }
+      html.push(
+        '<div class="imw-q-card" data-index="' + idx + '" draggable="' + (canDrag ? 'true' : 'false') + '">' +
+          mainRow +
+        '</div>'
+      );
     }
     listEl.innerHTML = html.join('');
     listEl.scrollTop = scrollTop;
@@ -1731,9 +1717,9 @@
       var btn = document.createElement('button');
       btn.type = 'button';
       btn.setAttribute('data-imw-queue-btn', 'true');
-      btn.setAttribute('aria-label', '播放队列与个人偏好');
+      btn.setAttribute('aria-label', '播放队列');
       btn.setAttribute('aria-pressed', state.open ? 'true' : 'false');
-      btn.title = '播放队列与个人偏好';
+      btn.title = '播放队列';
       btn.className = 'imw-q-toggle' + (isLarge ? ' is-lg' : '') + (state.open ? ' is-open' : '');
       btn.innerHTML = ICON_SORT + '<span data-imw-queue-badge class="imw-q-badge">' + (state.songs.length ? String(state.songs.length) : '-') + '</span>';
       btn.addEventListener('click', function (e) {
