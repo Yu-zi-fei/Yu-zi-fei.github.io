@@ -656,7 +656,7 @@
       meta: mergedMeta
     };
 
-    var p = cached.id
+    var p = (cached.id && (!resolvedArtist || cached.creator === resolvedArtist))
       ? vaultFetch('/api/items/' + cached.id + '/rate', {
           method: 'POST',
           body: JSON.stringify({ rating: nextRating, source: 'iirose_imw' })
@@ -763,7 +763,7 @@
 
   function readNowPlaying() {
     var titleEl = document.getElementById('shareMediaSongName');
-    var rawTitle = titleEl ? normText(titleEl.textContent || '') : '';
+    var rawTitle = titleEl ? normText(titleEl.getAttribute('title') || titleEl.textContent || '') : '';
     var emptyByProbe = false;
     try {
       emptyByProbe = Boolean(window.Probe && (window.Probe.sleepMode || window.Probe.emptyMediaPlayer));
@@ -772,15 +772,21 @@
       return null;
     }
     var userEl = document.getElementById('shareMediaUserName');
-    var requester = userEl ? normText(userEl.getAttribute('title') || '') : '';
+    var requester = userEl ? normText(userEl.getAttribute('title') || userEl.textContent || '') : '';
     var coverEl = document.querySelector('#shareMediaAvatar img');
     var coverUrl = coverEl ? buildCover((coverEl.getAttribute('src') || '').trim()) : '';
     var durSec = 0;
     try { durSec = Number(window.shareMediaDuration) || 0; } catch (_) {}
     var durationText = durSec > 0 ? fmtDur(durSec) : '';
 
-    // Try matching artistBook (from socket.send / m__4 broadcasts), then current queue, then sampleCache
-    var artist = artistBook[rawTitle.toLowerCase()] || '';
+    // 1. Primary authoritative source: IIROSE native player DOM #shareMediaSongNameA
+    //    (lib/js/web/server/media.js writes exact singer into its `title` attribute)
+    var artistEl = document.getElementById('shareMediaSongNameA');
+    var artist = artistEl ? normText(artistEl.getAttribute('title') || artistEl.textContent || '') : '';
+    // 2. Fallbacks: artistBook (from socket.send / m__4 broadcasts), queue, sampleCache
+    if (!artist) {
+      artist = artistBook[rawTitle.toLowerCase()] || '';
+    }
     var rawKey = makeMusicKey(rawTitle, '');
     if (!artist) {
       for (var qi = 0; qi < state.songs.length; qi++) {
@@ -1190,9 +1196,14 @@
         var starBtn = e.target && e.target.closest ? e.target.closest('.imw-v-star') : null;
         if (!starBtn) return;
         var sv = parseInt(starBtn.getAttribute('data-v-star'), 10);
-        var np = state.nowPlaying;
+        var np = readNowPlaying() || state.nowPlaying;
         if (!isNaN(sv) && np && np.title) {
+          state.nowPlaying = np;
           var resolvedArtist = np.artist || '';
+          if (!resolvedArtist) {
+            var aEl = document.getElementById('shareMediaSongNameA');
+            if (aEl) resolvedArtist = normText(aEl.getAttribute('title') || aEl.textContent || '');
+          }
           if (!resolvedArtist) {
             var ck = Object.keys(sampleCache);
             for (var ci = 0; ci < ck.length; ci++) {
