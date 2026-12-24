@@ -103,6 +103,7 @@
       '.imw-v-srow label { width: 46px; flex-shrink: 0; color: var(--imw-g-text-sub, rgba(255,255,255,0.66)); font-size: 11px; }',
       '.imw-v-input { flex: 1; min-width: 0; height: 28px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--imw-g-card-border, rgba(255,255,255,0.16)); background: var(--imw-g-card-bg, rgba(255,255,255,0.07)); color: var(--imw-g-text, rgba(255,255,255,0.94)); font-size: 11.5px; outline: none; transition: border-color 140ms ease, background 140ms ease; }',
       '.imw-v-input:focus { border-color: var(--imw-g-win-border, rgba(255,255,255,0.34)); background: var(--imw-g-hover-bg, rgba(255,255,255,0.12)); }',
+      '.imw-v-input option { background: #1c1f26; color: #f3f6fc; }',
       '.imw-v-shint { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 10.5px; color: var(--imw-g-text-muted, rgba(255,255,255,0.5)); }',
       '.imw-v-linkbtn { padding: 3px 9px; border-radius: 7px; border: 1px solid var(--imw-g-card-border, rgba(255,255,255,0.16)); background: var(--imw-g-btn-primary-bg, rgba(255,255,255,0.16)); color: var(--imw-g-btn-primary-text, rgba(255,255,255,0.94)); font-size: 10.5px; font-weight: 500; cursor: pointer; white-space: nowrap; transition: background 120ms ease; }',
       '.imw-v-linkbtn:hover { background: var(--imw-g-btn-primary-hover, rgba(255,255,255,0.26)); }',
@@ -223,10 +224,20 @@
   var ICON_MUSIC = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>';
   var ICON_DRAG = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
 
-  var cfg = safeReadLS(STORAGE_CFG_KEY, { vaultUrl: DEFAULT_VAULT_URL, nicknameOverride: '', vaultPanelOpen: true });
-  if (!cfg || typeof cfg !== 'object') cfg = { vaultUrl: DEFAULT_VAULT_URL, nicknameOverride: '', vaultPanelOpen: true };
+  var cfg = safeReadLS(STORAGE_CFG_KEY, {
+    vaultUrl: DEFAULT_VAULT_URL,
+    nicknameOverride: '',
+    vaultPanelOpen: true,
+    watchMode: 'all',
+    watchTargets: ''
+  });
+  if (!cfg || typeof cfg !== 'object') {
+    cfg = { vaultUrl: DEFAULT_VAULT_URL, nicknameOverride: '', vaultPanelOpen: true, watchMode: 'all', watchTargets: '' };
+  }
   if (!cfg.vaultUrl) cfg.vaultUrl = DEFAULT_VAULT_URL;
   if (typeof cfg.vaultPanelOpen !== 'boolean') cfg.vaultPanelOpen = true;
+  if (['all', 'custom', 'self'].indexOf(cfg.watchMode) === -1) cfg.watchMode = 'all';
+  if (typeof cfg.watchTargets !== 'string') cfg.watchTargets = '';
 
   var sampleCache = safeReadLS(STORAGE_CACHE_KEY, {});
   if (!sampleCache || typeof sampleCache !== 'object') sampleCache = {};
@@ -277,6 +288,37 @@
       return normText(cfg.nicknameOverride);
     }
     return detectLoggedInNickname();
+  }
+
+  function getWatchTargetList() {
+    return String(cfg.watchTargets || '')
+      .split(/[,，;；\n]+/)
+      .map(function (s) { return normText(s); })
+      .filter(Boolean);
+  }
+
+  function isRatableRequester(requester) {
+    var mode = cfg.watchMode || 'all';
+    if (mode === 'all') return true;
+    var req = normText(requester || '');
+    var myNick = getActiveNickname();
+    if (myNick && req && req === myNick) return true;
+    if (mode === 'custom' && req) {
+      var list = getWatchTargetList();
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] === req) return true;
+      }
+    }
+    return false;
+  }
+
+  function watchModeLabel() {
+    if (cfg.watchMode === 'self') return '仅本人可评';
+    if (cfg.watchMode === 'custom') {
+      var cnt = getWatchTargetList().length;
+      return cnt ? ('指定 ' + cnt + ' 人 + 本人可评') : '指定人模式（未填）';
+    }
+    return '全员可评 · 他人点星入库';
   }
 
   function getVaultBaseUrl() {
@@ -385,8 +427,6 @@
 
   function processQueueForVault(parsedSongs) {
     var myNick = getActiveNickname();
-    if (!myNick) return;
-
     var nextActive = {};
     var newEntries = [];
     var lookupList = [];
@@ -394,9 +434,13 @@
 
     for (var i = 0; i < parsedSongs.length; i++) {
       var song = parsedSongs[i];
-      if (!song.requester || song.requester !== myNick) continue;
+      var isMine = !!(myNick && song.requester && song.requester === myNick);
+      if (isRatableRequester(song.requester)) {
+        lookupList.push({ title: song.title, creator: song.artist });
+      }
+      // Option A: only auto-ingest my own requests; others' songs enter DB only when explicitly rated
+      if (!isMine) continue;
       nextActive[song.key] = true;
-      lookupList.push({ title: song.title, creator: song.artist });
 
       if (!activeMyQueueKeys[song.key]) {
         var existing = sampleCache[song.key];
@@ -409,7 +453,7 @@
             rating: null,
             occurrence_count: 1,
             last_seen_at: nowIsoStr,
-            meta: { duration: song.durationText, platform_code: song.platformCode, requester: song.requester, cover_url: song.coverUrl }
+            meta: { duration: song.durationText, platform_code: song.platformCode, requester: song.requester, requested_by_me: true, cover_url: song.coverUrl }
           };
         } else {
           existing.last_seen_at = nowIsoStr;
@@ -426,6 +470,7 @@
             raw_duration: song.rawDuration,
             platform_code: song.platformCode,
             requester: song.requester,
+            requested_by_me: true,
             room_id: window.roomn || '',
             cover_url: song.coverUrl
           }
@@ -693,6 +738,7 @@
         meta: {
           duration: np.durationText,
           requester: np.requester,
+          requested_by_me: true,
           room_id: window.roomn || '',
           cover_url: np.coverUrl
         }
@@ -886,7 +932,9 @@
         '</div>' +
       '</div>' +
       '<div id="imw-v-settings" class="imw-v-settings">' +
-        '<div class="imw-v-srow"><label>昵称</label><input type="text" id="imw-v-nick" class="imw-v-input" placeholder="留空自动识别" /></div>' +
+        '<div class="imw-v-srow"><label>评分范围</label><select id="imw-v-mode" class="imw-v-input"><option value="all">全员可评（他人点星入库）</option><option value="custom">指定人 + 我可评</option><option value="self">仅我自己可评</option></select></div>' +
+        '<div class="imw-v-srow" id="imw-v-targets-row" style="display:none;"><label>指定人</label><input type="text" id="imw-v-targets" class="imw-v-input" placeholder="昵称，多人用逗号隔开" /></div>' +
+        '<div class="imw-v-srow"><label>我昵称</label><input type="text" id="imw-v-nick" class="imw-v-input" placeholder="留空自动识别" /></div>' +
         '<div class="imw-v-srow"><label>库地址</label><input type="text" id="imw-v-url" class="imw-v-input" placeholder="http://127.0.0.1:18923" /></div>' +
         '<div class="imw-v-shint"><span id="imw-v-nick-hint">自动识别中...</span><button type="button" id="imw-v-openweb" class="imw-v-linkbtn">打开看板</button></div>' +
       '</div>' +
@@ -915,17 +963,40 @@
     handle.textContent = '我的样本';
     if (!state.vaultPanelOpen) handle.classList.add('visible');
 
+    var modeSelect = el.querySelector('#imw-v-mode');
+    var targetsRow = el.querySelector('#imw-v-targets-row');
+    var targetsInput = el.querySelector('#imw-v-targets');
     var nickInput = el.querySelector('#imw-v-nick');
     var urlInput = el.querySelector('#imw-v-url');
     var searchInput = el.querySelector('#imw-vp-search');
     var clearBtn = el.querySelector('#imw-vp-clear');
     var listEl = el.querySelector('#imw-vp-list');
 
+    modeSelect.value = cfg.watchMode || 'all';
+    targetsInput.value = cfg.watchTargets || '';
+    targetsRow.style.display = modeSelect.value === 'custom' ? 'flex' : 'none';
     nickInput.value = cfg.nicknameOverride || '';
     urlInput.value = cfg.vaultUrl || DEFAULT_VAULT_URL;
+    stopKeys(targetsInput);
     stopKeys(nickInput);
     stopKeys(urlInput);
     stopKeys(searchInput);
+
+    modeSelect.addEventListener('change', function () {
+      cfg.watchMode = this.value;
+      targetsRow.style.display = cfg.watchMode === 'custom' ? 'flex' : 'none';
+      safeWriteLS(STORAGE_CFG_KEY, cfg);
+      if (state.open) render();
+      renderVaultPanel();
+      setVaultStatus('已切换：' + watchModeLabel());
+    });
+    targetsInput.addEventListener('change', function () {
+      cfg.watchTargets = normText(this.value);
+      safeWriteLS(STORAGE_CFG_KEY, cfg);
+      if (state.open) render();
+      renderVaultPanel();
+      setVaultStatus('指定监听列表已保存');
+    });
 
     el.querySelector('#imw-v-cfgbtn').addEventListener('click', function () {
       state.settingsOpen = !state.settingsOpen;
@@ -1009,6 +1080,7 @@
             cover_url: np.coverUrl || '',
             duration: np.durationText || '',
             requester: np.requester || '',
+            requested_by_me: !!np.isMine,
             room_id: window.roomn || ''
           });
         }
@@ -1072,11 +1144,23 @@
             ' data-v-star="' + rs + '" title="' + rs + ' 星（再次点击清除）">' + (filled ? '★' : '☆') + '</button>'
           );
         }
+        var npRatable = isRatableRequester(np.requester);
+        var npTagHtml = np.isMine
+          ? '<span class="imw-v-mine-tag">我点的</span>'
+          : (np.requester ? '<span class="imw-v-mine-tag">他人点播</span>' : '');
+        var rateFooterHtml = npRatable
+          ? '<div class="imw-v-rate-row">' +
+              '<div class="imw-v-rate-meta">' +
+                '<span>' + (curRating ? ('已评 ' + curRating + '★') : (np.isMine ? '给这首打分' : '点星收录破圈样本')) + '</span>' +
+              '</div>' +
+              '<div class="imw-v-stars">' + starsHtml.join('') + '</div>' +
+            '</div>'
+          : '<div class="imw-v-rate-row"><div class="imw-v-rate-meta"><span>未在当前评分范围内（可在设置中改为全员）</span></div></div>';
         nowEl.className = 'imw-vp-now';
         nowEl.innerHTML =
           '<div class="imw-vp-now-eyebrow">' +
             '<span class="imw-vp-now-badge"><span class="imw-vp-now-pulse"></span>正在播放</span>' +
-            (np.isMine ? '<span class="imw-v-mine-tag">我点的</span>' : '') +
+            npTagHtml +
           '</div>' +
           '<div class="imw-vp-now-main">' +
             '<div class="imw-vp-now-cover">' +
@@ -1087,12 +1171,7 @@
               '<div class="imw-vp-now-sub" title="' + esc(subParts.join(' · ')) + '">' + esc(subParts.join(' · ') || '房间正在播放') + '</div>' +
             '</div>' +
           '</div>' +
-          '<div class="imw-v-rate-row">' +
-            '<div class="imw-v-rate-meta">' +
-              '<span>' + (curRating ? ('已评 ' + curRating + '★') : '给这首打分') + '</span>' +
-            '</div>' +
-            '<div class="imw-v-stars">' + starsHtml.join('') + '</div>' +
-          '</div>';
+          rateFooterHtml;
         var npImg = nowEl.querySelector('.imw-vp-now-cover img');
         if (npImg) {
           npImg.onerror = function () {
@@ -1131,8 +1210,7 @@
 
     var tipEl = vaultPanelEl.querySelector('#imw-vp-tip');
     if (tipEl) {
-      var myNick = getActiveNickname();
-      tipEl.textContent = '共 ' + arr.length + ' 条' + (myNick ? ' · ' + myNick : ' · 点齿轮设昵称');
+      tipEl.textContent = '共 ' + arr.length + ' 条 · ' + watchModeLabel();
     }
 
     var listEl = vaultPanelEl.querySelector('#imw-vp-list');
@@ -1152,7 +1230,11 @@
     for (var j = 0; j < arr.length; j++) {
       var it = arr[j];
       var cover = it.meta && it.meta.cover_url ? it.meta.cover_url : '';
-      var sub = [it.creator || '未知歌手', it.meta && it.meta.duration ? it.meta.duration : ''].filter(Boolean).join(' · ');
+      var isFromOther = it.meta && it.meta.requested_by_me === false;
+      var subParts2 = [it.creator || '未知歌手'];
+      if (isFromOther && it.meta.requester) subParts2.push('来自 ' + it.meta.requester);
+      else if (it.meta && it.meta.duration) subParts2.push(it.meta.duration);
+      var sub = subParts2.filter(Boolean).join(' · ');
       html.push(
         '<div class="imw-vp-card">' +
           '<div class="imw-vp-card-main">' +
@@ -1161,7 +1243,7 @@
               (cover ? '<img src="' + esc(cover) + '" alt="" loading="lazy" referrerpolicy="no-referrer" />' : ICON_MUSIC) +
             '</div>' +
             '<div class="imw-vp-info">' +
-              '<div class="imw-vp-name" title="' + esc(it.title) + '">' + esc(it.title) + '</div>' +
+              '<div class="imw-vp-name" title="' + esc(it.title) + '">' + esc(it.title) + (isFromOther ? '<span class="imw-q-mine-dot">破圈</span>' : '') + '</div>' +
               '<div class="imw-vp-meta" title="' + esc(sub) + '">' + esc(sub || '个人样本') + '</div>' +
             '</div>' +
           '</div>' +
@@ -1253,7 +1335,20 @@
         var sv = parseInt(starBtn.getAttribute('data-v-star'), 10);
         var st = starBtn.getAttribute('data-v-title') || '';
         var sa = starBtn.getAttribute('data-v-artist') || '';
-        if (!isNaN(sv) && st) rateSong(st, sa, sv);
+        var cardEl = starBtn.closest ? starBtn.closest('.imw-q-card') : null;
+        var sIdx = cardEl ? parseInt(cardEl.getAttribute('data-index'), 10) : NaN;
+        var matchedSong = !isNaN(sIdx) ? state.songs[sIdx] : null;
+        var myNick = getActiveNickname();
+        var extraMeta = matchedSong ? {
+          cover_url: matchedSong.coverUrl || '',
+          duration: matchedSong.durationText || '',
+          raw_duration: matchedSong.rawDuration || '',
+          platform_code: matchedSong.platformCode || '',
+          requester: matchedSong.requester || '',
+          requested_by_me: !!(myNick && matchedSong.requester === myNick),
+          room_id: window.roomn || ''
+        } : undefined;
+        if (!isNaN(sv) && st) rateSong(st, sa, sv, extraMeta);
         return;
       }
       var btn = e.target && e.target.closest ? e.target.closest('.imw-q-act') : null;
@@ -1383,7 +1478,7 @@
       if (filtering) {
         tipEl.textContent = '筛选命中 ' + visible.length + ' / ' + state.songs.length + ' 首（筛选中仅支持按钮调整，清空搜索可拖拽）';
       } else {
-        tipEl.textContent = myNick ? ('仅采集本人点歌（当前：' + myNick + '）') : '未检测到昵称，点右上角齿轮手动填写';
+        tipEl.textContent = watchModeLabel() + (myNick ? (' · 当前：' + myNick) : '');
       }
       tipEl.classList.add('visible');
     }
@@ -1412,6 +1507,7 @@
       var isLast = idx === total - 1;
       var canDrag = !filtering && !disabledAll;
       var isMine = !!(myNick && song.requester === myNick);
+      var canRate = isRatableRequester(song.requester);
       var cached = sampleCache[song.key];
 
       var meta = [];
@@ -1420,6 +1516,7 @@
       if (song.requester) meta.push(song.requester);
       var metaStr = meta.join(' · ');
 
+      var nameTag = isMine ? '<span class="imw-q-mine-dot">我点的</span>' : '';
       var mainRow =
         '<span class="imw-q-drag" title="' + (filtering ? '清空搜索后可拖拽' : '按住上下拖拽（拖到边缘自动滚动）') + '">' + ICON_DRAG + '</span>' +
         '<span class="imw-q-idx' + (isFirst ? ' first' : '') + '">' + (idx + 1) + '</span>' +
@@ -1427,7 +1524,7 @@
           (song.coverUrl ? '<img src="' + esc(song.coverUrl) + '" alt="" loading="lazy" referrerpolicy="no-referrer" />' : ICON_MUSIC) +
         '</div>' +
         '<div class="imw-q-info">' +
-          '<div class="imw-q-name" title="' + esc(song.title) + '">' + esc(song.title) + '</div>' +
+          '<div class="imw-q-name" title="' + esc(song.title) + '">' + esc(song.title) + nameTag + '</div>' +
           '<div class="imw-q-meta" title="' + esc(metaStr) + '">' + esc(metaStr) + '</div>' +
         '</div>' +
         '<div class="imw-q-btns">' +
@@ -1437,26 +1534,11 @@
           '<button type="button" class="imw-q-act" data-act="bottom" data-index="' + idx + '" title="置底到最后一位"' + (disabledAll || isLast ? ' disabled' : '') + '>底</button>' +
         '</div>';
 
-      if (isMine) {
+      if (canRate) {
         html.push(
           '<div class="imw-q-card is-mine" data-index="' + idx + '" draggable="' + (canDrag ? 'true' : 'false') + '">' +
-            '<div class="imw-q-card-main">' +
-              '<span class="imw-q-drag" title="' + (filtering ? '清空搜索后可拖拽' : '按住上下拖拽（拖到边缘自动滚动）') + '">' + ICON_DRAG + '</span>' +
-              '<span class="imw-q-idx' + (isFirst ? ' first' : '') + '">' + (idx + 1) + '</span>' +
-              '<div class="imw-q-cover">' +
-                (song.coverUrl ? '<img src="' + esc(song.coverUrl) + '" alt="" loading="lazy" referrerpolicy="no-referrer" />' : ICON_MUSIC) +
-              '</div>' +
-              '<div class="imw-q-info">' +
-                '<div class="imw-q-name" title="' + esc(song.title) + '">' + esc(song.title) + '<span class="imw-q-mine-dot">我点的</span></div>' +
-                '<div class="imw-q-meta" title="' + esc(metaStr) + '">' + esc(metaStr) + '</div>' +
-              '</div>' +
-              '<div class="imw-q-btns">' +
-                '<button type="button" class="imw-q-act" data-act="top" data-index="' + idx + '" title="置顶到第 1 位"' + (disabledAll || isFirst ? ' disabled' : '') + '>顶</button>' +
-                '<button type="button" class="imw-q-act" data-act="up" data-index="' + idx + '" title="上移一位"' + (disabledAll || isFirst ? ' disabled' : '') + '>↑</button>' +
-                '<button type="button" class="imw-q-act" data-act="down" data-index="' + idx + '" title="下移一位"' + (disabledAll || isLast ? ' disabled' : '') + '>↓</button>' +
-                '<button type="button" class="imw-q-act" data-act="bottom" data-index="' + idx + '" title="置底到最后一位"' + (disabledAll || isLast ? ' disabled' : '') + '>底</button>' +
-              '</div>' +
-            '</div>' +
+            '<div class="imw-q-card-main">' + mainRow + '</div>' +
+            renderStarRow(song.title, song.artist, cached ? cached.rating : null, cached ? cached.occurrence_count : 1, isMine) +
           '</div>'
         );
       } else {
