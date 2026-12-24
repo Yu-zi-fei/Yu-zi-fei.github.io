@@ -9,6 +9,7 @@
   var STORAGE_CFG_KEY = 'imw_taste_vault_cfg_v1';
   var STORAGE_CACHE_KEY = 'imw_taste_vault_cache_v1';
   var STORAGE_PENDING_KEY = 'imw_taste_vault_pending_v1';
+  var STORAGE_ARTIST_KEY = 'imw_taste_vault_artists_v1';
   var SYNC_INTERVAL_MS = 15000;
 
   if (window[KEY] && typeof window[KEY].destroy === 'function') {
@@ -245,6 +246,72 @@
   var pendingQueue = safeReadLS(STORAGE_PENDING_KEY, []);
   if (!Array.isArray(pendingQueue)) pendingQueue = [];
 
+  // Title (lowercase) -> artist lookup cache populated from socket.send (&1 / m__4),
+  // incoming room broadcasts (m__4), and a1 queue frames.
+  var artistBook = safeReadLS(STORAGE_ARTIST_KEY, {});
+  if (!artistBook || typeof artistBook !== 'object') artistBook = {};
+
+  function rememberArtist(title, artist) {
+    var t = normText(title).toLowerCase();
+    var a = normText(artist);
+    if (!t || !a) return;
+    if (artistBook[t] === a) return;
+    artistBook[t] = a;
+    var keys = Object.keys(artistBook);
+    if (keys.length > 400) {
+      for (var i = 0; i < keys.length - 300; i++) delete artistBook[keys[i]];
+    }
+    safeWriteLS(STORAGE_ARTIST_KEY, artistBook);
+
+    // If the currently playing card lacked artist, immediately enrich it
+    if (state.nowPlaying && normText(state.nowPlaying.title).toLowerCase() === t && !state.nowPlaying.artist) {
+      state.nowPlaying.artist = a;
+      state.nowPlaying.key = makeMusicKey(state.nowPlaying.title, a);
+      renderVaultPanel();
+      // Silently upgrade empty-creator record in backend if it was already ingested
+      if (state.nowPlaying.isMine) {
+        vaultFetch('/api/ingest/music', {
+          method: 'POST',
+          body: JSON.stringify({
+            items: [{
+              title: state.nowPlaying.title,
+              creator: a,
+              source: 'iirose',
+              count_occurrence: false,
+              meta: { cover_url: state.nowPlaying.coverUrl || '', requester: state.nowPlaying.requester || '', requested_by_me: true }
+            }]
+          })
+        }).then(function (res) {
+          if (res && Array.isArray(res.results) && res.results[0] && res.results[0].item) {
+            mergeItemIntoCache(res.results[0].item);
+            saveVaultState();
+            renderVaultPanel();
+          }
+        }).catch(function () {});
+      }
+    }
+  }
+
+  function extractArtistsFromFrame(frame) {
+    if (typeof frame !== 'string' || !frame) return;
+    try {
+      // 1. Outgoing IMW play frame: &1{"n":"title","r":"singer",...}
+      if (frame.indexOf('&1{') === 0) {
+        var obj = JSON.parse(frame.slice(2));
+        if (obj && obj.n && obj.r) rememberArtist(obj.n, obj.r);
+        return;
+      }
+      // 2. Outgoing/incoming media card JSON or IIROSE chat broadcast containing m__4<plat>><title>><singer>><cover>
+      if (frame.indexOf('m__4') !== -1) {
+        var re = /m__4[^>]*>([^><\n"]+)>([^><\n"]+)>/g;
+        var m;
+        while ((m = re.exec(frame)) !== null) {
+          if (m[1] && m[2]) rememberArtist(m[1], m[2]);
+        }
+      }
+    } catch (_) {}
+  }
+
   var activeMyQueueKeys = {};
 
   var state = {
@@ -273,6 +340,8 @@
 
   var hookedSocket = null;
   var origOnMessage = null;
+  var hookedSendSocket = null;
+  var origSend = null;
   var sockTimer = null;
   var syncTimer = null;
   var nowTimer = null;
@@ -634,14 +703,31 @@
 
   function ensureSocketHook() {
     var sock = window.socket;
-    if (!sock || sock === hookedSocket) return !!sock;
-    if (hookedSocket && origOnMessage && hookedSocket._onmessage === wrappedOnMessage) {
-      hookedSocket._onmessage = origOnMessage;
+    if (!sock) return false;
+    if (sock !== hookedSocket) {
+      if (hookedSocket && origOnMessage && hookedSocket._onmessage === wrappedOnMessage) {
+        hookedSocket._onmessage = origOnMessage;
+      }
+      hookedSocket = sock;
+      origOnMessage = sock._onmessage;
+      sock._onmessage = wrappedOnMessage;
     }
-    hookedSocket = sock;
-    origOnMessage = sock._onmessage;
-    sock._onmessage = wrappedOnMessage;
+    if (sock !== hookedSendSocket && typeof sock.send === 'function') {
+      if (hookedSendSocket && origSend && hookedSendSocket.send === wrappedSend) {
+        hookedSendSocket.send = origSend;
+      }
+      hookedSendSocket = sock;
+      origSend = sock.send;
+      sock.send = wrappedSend;
+    }
     return true;
+  }
+
+  function wrappedSend(data) {
+    extractArtistsFromFrame(data);
+    if (typeof origSend === 'function') {
+      return origSend.apply(this, arguments);
+    }
   }
 
   function readNowPlaying() {
@@ -662,14 +748,16 @@
     try { durSec = Number(window.shareMediaDuration) || 0; } catch (_) {}
     var durationText = durSec > 0 ? fmtDur(durSec) : '';
 
-    // Try matching current queue first, then cache entry to enrich artist info
-    var artist = '';
+    // Try matching artistBook (from socket.send / m__4 broadcasts), then current queue, then sampleCache
+    var artist = artistBook[rawTitle.toLowerCase()] || '';
     var rawKey = makeMusicKey(rawTitle, '');
-    for (var qi = 0; qi < state.songs.length; qi++) {
-      var qs = state.songs[qi];
-      if (qs && normText(qs.title).toLowerCase() === rawTitle.toLowerCase() && qs.artist) {
-        artist = qs.artist;
-        break;
+    if (!artist) {
+      for (var qi = 0; qi < state.songs.length; qi++) {
+        var qs = state.songs[qi];
+        if (qs && normText(qs.title).toLowerCase() === rawTitle.toLowerCase() && qs.artist) {
+          artist = qs.artist;
+          break;
+        }
       }
     }
     if (!artist) {
@@ -682,6 +770,7 @@
         }
       }
     }
+    if (artist) rememberArtist(rawTitle, artist);
     var myNick = getActiveNickname();
     var isMine = !!(myNick && requester && requester === myNick);
     return {
@@ -762,24 +851,34 @@
   }
 
   function wrappedOnMessage(msg) {
-    if (typeof msg === 'string' && msg.indexOf('a1') === 0) {
-      var parsed = parsePayload(msg.slice(2));
-      processQueueForVault(parsed);
-      if (state.pendingFetch) {
-        state.pendingFetch = false;
-        if (state.fetchTimer) { clearTimeout(state.fetchTimer); state.fetchTimer = null; }
-        state.loading = false;
-        state.busy = false;
-        state.songs = parsed;
-        setStatus('已同步最新歌单（共 ' + parsed.length + ' 首）', '');
-        render();
-        renderVaultPanel();
-        return;
+    if (typeof msg === 'string') {
+      if (msg.indexOf('m__4') !== -1) {
+        extractArtistsFromFrame(msg);
       }
-      state.songs = parsed;
-      updateButtons();
-      if (state.open) render();
-      renderVaultPanel();
+      if (msg.indexOf('a1') === 0) {
+        var parsed = parsePayload(msg.slice(2));
+        for (var pi = 0; pi < parsed.length; pi++) {
+          if (parsed[pi].title && parsed[pi].artist) {
+            rememberArtist(parsed[pi].title, parsed[pi].artist);
+          }
+        }
+        processQueueForVault(parsed);
+        if (state.pendingFetch) {
+          state.pendingFetch = false;
+          if (state.fetchTimer) { clearTimeout(state.fetchTimer); state.fetchTimer = null; }
+          state.loading = false;
+          state.busy = false;
+          state.songs = parsed;
+          setStatus('已同步最新歌单（共 ' + parsed.length + ' 首）', '');
+          render();
+          renderVaultPanel();
+          return;
+        }
+        state.songs = parsed;
+        updateButtons();
+        if (state.open) render();
+        renderVaultPanel();
+      }
     }
     if (typeof origOnMessage === 'function') {
       return origOnMessage.apply(this, arguments);
@@ -1675,6 +1774,9 @@
       document.removeEventListener('keydown', onDocKeyDown, true);
       if (hookedSocket && origOnMessage && hookedSocket._onmessage === wrappedOnMessage) {
         hookedSocket._onmessage = origOnMessage;
+      }
+      if (hookedSendSocket && origSend && hookedSendSocket.send === wrappedSend) {
+        hookedSendSocket.send = origSend;
       }
       if (drawerEl && drawerEl.parentNode) drawerEl.parentNode.removeChild(drawerEl);
       if (vaultPanelEl && vaultPanelEl.parentNode) vaultPanelEl.parentNode.removeChild(vaultPanelEl);
